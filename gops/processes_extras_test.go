@@ -82,6 +82,15 @@ func TestMergeProcesses_Extras(t *testing.T) {
 		assert.Equal(t, 20.0, *root.GPU)
 	})
 
+	t.Run("an absent network value keeps the member reason root cannot fix first", func(t *testing.T) {
+		row := func(pid, ppid int32, absent string) *models.ProcessInfo {
+			return &models.ProcessInfo{PID: pid, PPID: ppid, ExecutablePath: "/bin/a", NetAbsent: absent}
+		}
+		assert.Equal(t, models.NetAbsentNamespace, merge(row(1, 0, models.NetAbsentUDP), row(2, 1, models.NetAbsentUnreadable), row(3, 1, models.NetAbsentNamespace))[1].NetAbsent)
+		assert.Equal(t, models.NetAbsentUDP, merge(row(1, 0, models.NetAbsentUnreadable), row(2, 1, models.NetAbsentUDP))[1].NetAbsent)
+		assert.Equal(t, models.NetAbsentUncounted, merge(row(1, 0, ""), row(2, 1, models.NetAbsentUncounted))[1].NetAbsent)
+	})
+
 	t.Run("network sums, caps remotes and stays exact", func(t *testing.T) {
 		remotes := func(n int, host string) []models.NetConnection {
 			out := make([]models.NetConnection, n, n+10)
@@ -195,32 +204,36 @@ func TestApplyNetRates(t *testing.T) {
 		prevOK []int32
 		wantRx map[int32]*float64 // nil value = unknown
 		wantTx map[int32]*float64
+		// wantAbsent is the NetAbsent per pid; a missing pid wants none.
+		wantAbsent map[int32]string
 	}{
 		{"kept, closed, backwards and new sockets", base(keptPrev), dumpOf(now, kept...), map[int32]procNet{7: {TCP: kept}}, []int32{7},
-			map[int32]*float64{7: ptr(1.5 * mb)}, map[int32]*float64{7: ptr(0.5 * mb)}},
+			map[int32]*float64{7: ptr(1.5 * mb)}, map[int32]*float64{7: ptr(0.5 * mb)}, nil},
 		{"all sockets closed is 0", base(keptPrev), dumpOf(now), map[int32]procNet{7: {}}, []int32{7},
-			map[int32]*float64{7: ptr(0.0)}, nil},
-		{"no baseline", netBaseline{}, dumpOf(now, kept...), map[int32]procNet{7: {TCP: kept}}, []int32{7},
-			map[int32]*float64{7: nil}, nil},
+			map[int32]*float64{7: ptr(0.0)}, nil, nil},
+		{"no baseline", netBaseline{}, dumpOf(now, kept...), map[int32]procNet{7: {TCP: kept}, 8: {UDP: true}, 9: {RatesUnknown: true}}, []int32{7},
+			map[int32]*float64{7: nil}, nil, nil},
 		{"moved socket is a delta, a new holder still has a baseline per socket",
 			base(map[uint64]sockBaseline{1: {100, 100, 10}, 2: {500, 500, 0}}), dumpOf(now, moved...),
 			map[int32]procNet{10: {}, 20: {TCP: moved[:1]}, 30: {TCP: moved[1:]}}, []int32{10},
-			map[int32]*float64{10: ptr(0.0), 20: ptr(50.0), 30: ptr(1100.0)}, map[int32]*float64{20: ptr(20.0), 30: ptr(500.0)}},
+			map[int32]*float64{10: ptr(0.0), 20: ptr(50.0), 30: ptr(1100.0)}, map[int32]*float64{20: ptr(20.0), 30: ptr(500.0)}, nil},
 		{"a reused inode is told apart by cookie", base(map[uint64]sockBaseline{5: {1 << 30, 1 << 30, 7}}), dumpOf(now, tcp(6, 10, 11)),
 			map[int32]procNet{7: {TCP: []tcpCounters{tcp(6, 10, 11)}}}, []int32{7},
-			map[int32]*float64{7: ptr(10.0)}, map[int32]*float64{7: ptr(10.0)}},
+			map[int32]*float64{7: ptr(10.0)}, map[int32]*float64{7: ptr(10.0)}, nil},
 		{"a shared socket counts once", base(map[uint64]sockBaseline{1: {0, 0, 4}}), dumpOf(now, shared...),
 			map[int32]procNet{3: {TCP: shared}, 4: {TCP: shared}}, []int32{3, 4},
-			map[int32]*float64{3: ptr(100.0), 4: ptr(0.0)}, nil},
+			map[int32]*float64{3: ptr(100.0), 4: ptr(0.0)}, nil, nil},
 		{"UDP only is unknown", base(map[uint64]sockBaseline{1: {0, 0, 2}}), dumpOf(now, tcp(1, 40, 0)),
 			map[int32]procNet{1: {UDP: true}, 2: {UDP: true, TCP: []tcpCounters{tcp(1, 40, 0)}}, 3: {RatesUnknown: true}}, []int32{1, 2, 3},
-			map[int32]*float64{1: nil, 2: ptr(40.0), 3: nil}, nil},
+			map[int32]*float64{1: nil, 2: ptr(40.0), 3: nil}, nil,
+			map[int32]string{1: models.NetAbsentUDP, 3: models.NetAbsentUncounted}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rows := netRows(tt.nets, tt.prevOK...)
 			applyNetRates(tt.prev, tt.cur, rows)
 			for _, r := range rows {
+				assert.Equal(t, tt.wantAbsent[r.pid], r.info.NetAbsent, "absent %d", r.pid)
 				if want, ok := tt.wantRx[r.pid]; ok {
 					if want == nil {
 						assert.Nil(t, r.info.NetRx, "rx %d", r.pid)

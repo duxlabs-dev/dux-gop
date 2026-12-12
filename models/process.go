@@ -33,12 +33,21 @@ type ProcessInfo struct {
 	Connections      *int            `json:"connections,omitempty" doc:"Open sockets with an internet remote; merged rows sum their members."`
 	LocalConnections *int            `json:"localConnections,omitempty" doc:"Open sockets with a LAN, VPN or link-local remote (private, CGNAT or link-local address); loopback is never counted. Merged rows sum their members."`
 	Remotes          []NetConnection `json:"remotes,omitempty" doc:"Internet and local remotes, capped at 32."`
-	NetRx            *float64        `json:"netRx,omitempty" doc:"TCP payload bytes per second received from internet and local remotes since the cursor. Absent when unknown: unreadable fds, a container's own network namespace, or only UDP sockets, which have no byte counters."`
+	NetRx            *float64        `json:"netRx,omitempty" doc:"TCP payload bytes per second received from internet and local remotes since the cursor. Absent when unknown; netAbsent says why."`
 	NetTx            *float64        `json:"netTx,omitempty" doc:"TCP payload bytes per second sent and acknowledged, like netRx."`
+	NetAbsent        string          `json:"netAbsent,omitempty" doc:"Why the network values are absent: unreadable (fds not readable without more permissions, so running as root helps), namespace (another network namespace with interfaces besides lo, skipped even as root), udp (only UDP sockets to counted remotes, which have no byte counters) or uncounted (a TCP socket without byte counters). udp and uncounted need a previous sample. Empty when the values are known or no reason is known, e.g. the socket dump failed or the process exited during the scan. Merged rows take a member's reason while the merged value is absent, preferring the reasons running as root cannot fix (namespace, then udp, then uncounted) over unreadable."`
 	NetPartial       bool            `json:"netPartial,omitempty" doc:"True when UDP sockets (e.g. QUIC) to internet or local remotes are open too; netRx and netTx leave them out, so they are a lower bound."`
 
 	Children []*ProcessInfo `json:"children,omitempty" doc:"With members requested, the processes of a merged row, root first, each with its own values."`
 }
+
+// Values of ProcessInfo.NetAbsent.
+const (
+	NetAbsentUnreadable = "unreadable"
+	NetAbsentNamespace  = "namespace"
+	NetAbsentUDP        = "udp"
+	NetAbsentUncounted  = "uncounted"
+)
 
 type NetConnection struct {
 	Protocol string `json:"protocol" doc:"tcp or udp."`

@@ -5,6 +5,8 @@ package gops
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -210,13 +212,20 @@ func (self processExtras) readFDs(procRoot string, pid int32) (g procGPU, n proc
 	}
 	scan, err := scanProcFDs(procRoot, pid, nodes, sockets)
 	if err != nil {
+		if sockets && errors.Is(err, fs.ErrPermission) {
+			n.Absent = models.NetAbsentUnreadable
+		}
 		return g, n
 	}
 	if self.gpu != nil {
 		g = self.gpu.fromScan(pid, scan)
 	}
-	if sockets && (!self.net.foreign(scan) || self.net.loopbackOnly(procRoot, pid, scan.NetNS)) {
-		n = self.net.fromScan(scan)
+	if sockets {
+		if !self.net.foreign(scan) || self.net.loopbackOnly(procRoot, pid, scan.NetNS) {
+			n = self.net.fromScan(scan)
+		} else {
+			n.Absent = models.NetAbsentNamespace
+		}
 	}
 	return g, n
 }
