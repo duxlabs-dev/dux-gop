@@ -49,6 +49,8 @@ type procNet struct {
 	// unreadable, or the process is in another network namespace with
 	// interfaces besides lo.
 	Known bool
+	// Absent says why Known is false when the cause is the process, not the dump.
+	Absent string
 	// Count is the exact number of sockets with an internet remote,
 	// LocalCount those with a LAN, VPN or link-local one.
 	Count      int

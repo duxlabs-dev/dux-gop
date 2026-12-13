@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/duxlabs-dev/dux-gop/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
@@ -101,7 +102,7 @@ func TestProcNetReaderOtherNamespace(t *testing.T) {
 	socks := map[uint32]sockDiagEntry{1: {Inode: 1, Protocol: unix.IPPROTO_TCP, Remote: netip.MustParseAddrPort("8.8.8.8:443"), HasTCPInfo: true}}
 	r := &procNetReader{socks: socks, ok: true, netNS: "net:[4026531840]"}
 	assert.Equal(t, 1, readNet(r, root, 1).Count)
-	assert.Equal(t, procNet{}, readNet(r, root, 2), "another namespace's sockets aren't in our dump")
+	assert.Equal(t, procNet{Absent: models.NetAbsentNamespace}, readNet(r, root, 2), "another namespace's sockets aren't in our dump")
 	assert.Equal(t, 1, readNet(r, root, 3).Count, "an unreadable ns link counts as ours")
 
 	devs := func(pid int, ifaces ...string) {
@@ -115,9 +116,24 @@ func TestProcNetReaderOtherNamespace(t *testing.T) {
 	}
 	devs(2, "lo", "eth0")
 	r = &procNetReader{socks: socks, ok: true, netNS: "net:[4026531840]"}
-	assert.Equal(t, procNet{}, readNet(r, root, 2), "a container with its own interfaces stays unknown")
+	assert.Equal(t, procNet{Absent: models.NetAbsentNamespace}, readNet(r, root, 2), "a container with its own interfaces stays unknown")
 	devs(2, "lo")
-	assert.Equal(t, procNet{}, readNet(r, root, 2), "cached per namespace for the sample")
+	assert.Equal(t, procNet{Absent: models.NetAbsentNamespace}, readNet(r, root, 2), "cached per namespace for the sample")
 	r = &procNetReader{socks: socks, ok: true, netNS: "net:[4026531840]"}
 	assert.Equal(t, 1, readNet(r, root, 2).Count, "a loopback-only sandbox only holds counted sockets passed in from our namespace")
+}
+
+func TestProcNetReaderUnreadableFDs(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every fd directory")
+	}
+	root := t.TempDir()
+	writeFDLink(t, root, 1, 3, "socket:[1]")
+	fdDir := filepath.Join(root, "1", "fd")
+	require.NoError(t, os.Chmod(fdDir, 0))
+	t.Cleanup(func() { _ = os.Chmod(fdDir, 0o755) })
+	r := &procNetReader{ok: true}
+	assert.Equal(t, procNet{Absent: models.NetAbsentUnreadable}, readNet(r, root, 1))
+	assert.Equal(t, procNet{}, readNet(r, root, 2), "a process that is gone sets no reason")
+	assert.Equal(t, procNet{}, readNet(&procNetReader{}, root, 1), "no reason without a socket dump")
 }

@@ -510,6 +510,8 @@ func (self *GopsUtil) GetProcessesWithOptions(opts ProcessOptions) (*models.Proc
 						for _, r := range netInfo.Remotes {
 							info.Remotes = append(info.Remotes, models.NetConnection{Protocol: r.Protocol, Remote: r.Remote, Local: r.Local})
 						}
+					} else {
+						info.NetAbsent = netInfo.Absent
 					}
 
 					results <- procResult{
@@ -646,6 +648,10 @@ func applyNetRates(prev netBaseline, cur *netDump, rows []netRow) (next netBasel
 	for _, r := range rows {
 		n := r.net
 		if n.RatesUnknown || n.UDP && len(n.TCP) == 0 {
+			r.info.NetAbsent = models.NetAbsentUncounted
+			if !n.RatesUnknown {
+				r.info.NetAbsent = models.NetAbsentUDP
+			}
 			continue
 		}
 		var bytes [2]uint64
@@ -849,6 +855,7 @@ func mergeProcessesByExecutable(procList []*models.ProcessInfo, members bool) []
 			root.NetPartial = root.NetPartial || p.NetPartial
 			root.NetRx = addKnown(root.NetRx, p.NetRx)
 			root.NetTx = addKnown(root.NetTx, p.NetTx)
+			root.NetAbsent = mergeNetAbsent(root.NetAbsent, p.NetAbsent)
 			if len(p.Remotes) > 0 {
 				// Clipped so the append never writes into the cloned row's array.
 				root.Remotes = append(slices.Clip(root.Remotes), p.Remotes...)
@@ -879,4 +886,13 @@ func addKnown[T int | float64 | uint64](a, b *T) *T {
 		return nil
 	}
 	return new(*a + *b)
+}
+
+// mergeNetAbsent keeps a reason running as root cannot fix ahead of one it can.
+func mergeNetAbsent(a, b string) string {
+	order := []string{models.NetAbsentNamespace, models.NetAbsentUDP, models.NetAbsentUncounted, models.NetAbsentUnreadable, ""}
+	if slices.Index(order, b) < slices.Index(order, a) {
+		return b
+	}
+	return a
 }
