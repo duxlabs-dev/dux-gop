@@ -42,16 +42,16 @@ func (self *GopsUtil) GetMemoryInfo() (*models.MemoryInfo, error) {
 	available += freeableArc
 
 	gpuActive, gpuReclaim := readGPUMemStats()
-	available += gpuReclaim
-
-	usedDiff := free + rawCached + sreclaimable + buffers + gpuReclaim
-	var used uint64
-	switch {
-	case total >= usedDiff:
-		used = total - usedDiff + shared
-	default:
-		used = total - free
-	}
+	used, available := memoryCounters{
+		total:        total,
+		free:         free,
+		buffers:      buffers,
+		rawCached:    rawCached,
+		sreclaimable: sreclaimable,
+		shared:       shared,
+		available:    available,
+		gpuReclaim:   gpuReclaim,
+	}.usedAndAvailable()
 
 	var usedPercent float64
 	if total > 0 {
@@ -81,6 +81,22 @@ func (self *GopsUtil) GetMemoryInfo() (*models.MemoryInfo, error) {
 		CommitLimit:  v.CommitLimit / 1024,
 		SwapDevices:  readSwapDevices(),
 	}, nil
+}
+
+type memoryCounters struct {
+	total, free, buffers, rawCached, sreclaimable, shared, available, gpuReclaim uint64
+}
+
+func (c memoryCounters) usedAndAvailable() (used, available uint64) {
+	freeOrCache := c.free + c.rawCached + c.sreclaimable + c.buffers
+	if freeOrCache > c.total {
+		return c.total - c.free, c.available
+	}
+	allocated := c.total - freeOrCache
+	if c.gpuReclaim > allocated {
+		return allocated + c.shared, c.available
+	}
+	return allocated - c.gpuReclaim + c.shared, min(c.available+c.gpuReclaim, c.total)
 }
 
 func readSwapDevices() []models.SwapDevice {
