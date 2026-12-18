@@ -12,6 +12,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The Mac mini (self-hosted, label macmini) when its heartbeat (~/actions-runner/dux-macmini-heartbeat.sh
+  # on the Mac mini, every minute) says it's online and idle within the last 3 minutes; GitHub's Mac otherwise.
+  # Tag pushes only, so no pull request code ever runs on it.
+  gate:
+    name: Pick macOS runner
+    runs-on: ubuntu-24.04
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - id: pick
+        env:
+          MACMINI: ${{ vars.MACMINI }}
+        run: |
+          read -r seen status busy <<< "${MACMINI:-0 offline true}"
+          if [ $(( $(date +%s) - seen )) -lt 180 ] && [ "$status" = online ] && [ "$busy" = false ]; then
+            echo 'mac=["self-hosted","macmini"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mac="macos-latest"' >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: Run Tests
     runs-on: ubuntu-24.04
@@ -31,7 +51,7 @@ jobs:
 
   build:
     name: Build Binaries
-    needs: [test]
+    needs: [test, gate]
     strategy:
       matrix:
         include:
@@ -53,7 +73,7 @@ jobs:
           - goos: freebsd
             goarch: arm64
             runs-on: ubuntu-24.04
-    runs-on: ${{ matrix.runs-on }}
+    runs-on: ${{ matrix.goos == 'darwin' && fromJSON(needs.gate.outputs.mac) || matrix.runs-on }}
     steps:
       - uses: actions/checkout@v4
       
