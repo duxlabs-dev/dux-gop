@@ -82,12 +82,13 @@ jobs:
           persist-credentials: false
           allow-unsafe-pr-checkout: true
 
-      - uses: anthropics/claude-code-action@9ca9355b36297178e28d37c799d1c9c8a28e6507
+      - uses: anthropics/claude-code-action@42fe31ceb91c00e91831f65c280aa1daebd1b29f
         env:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
           CLAUDE_CODE_EFFORT_LEVEL: high
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allow_fork_prs: "true"
           github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: |
             Review pull request #${{ needs.gate.outputs.pr }} in ${{ github.repository }}, requested by @${{ needs.gate.outputs.actor }}:
@@ -111,7 +112,7 @@ jobs:
                <one line verdict>
                - <finding, file:line> per inline comment posted this run
                Docs pending: <items>, only when the PR adds or changes an IPC function, CLI flag or setting and links no dux-docs PR
-               Checked: <one line>. Model: claude-opus-5-5.
+               Checked: <one line>. Model: claude-opus-5-6.
 
                No findings: "No issues found." plus what was checked.
 
@@ -126,7 +127,8 @@ jobs:
 
             Review only. Never edit files, commit, push, approve or request changes. Post each finding once. Keep comments short.
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
+            --permission-mode default
             --max-turns 80
             --allowedTools "Read,Grep,Glob,LS,Task,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh api -X PATCH repos/${{ github.repository }}/issues/comments/${{ steps.start.outputs.comment }}:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ needs.gate.outputs.pr }}/comments:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*)"
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"
