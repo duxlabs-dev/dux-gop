@@ -132,6 +132,20 @@ var distroArts = []distroArt{
 		},
 	},
 	{
+		matches: []string{"aeryn"},
+		color:   "#626F47",
+		art: []string{
+			"        ▗▖",
+			"       ▗██▖",
+			"      ▟█▛▜█▙",
+			"     ▐█▛  ▜█▌",
+			"   ▗▄▞██▄▄███▄▖",
+			"  ▟█▛▘ ▀██▀ ▀▜█▙",
+			" ▟██▄▄▄▟█▛▄▄▄▄██▙",
+			"▀▀▀▀▀▀▀▀▘▝▀▀▀▀▀▀▀▀",
+		},
+	},
+	{
 		matches: []string{"elementary"},
 		color:   "#64BAFF",
 		art: []string{
