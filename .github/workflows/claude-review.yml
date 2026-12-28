@@ -109,12 +109,12 @@ jobs:
             6. Replace the body of the in-progress comment with the summary: `gh api -X PATCH repos/${{ github.repository }}/issues/comments/${{ steps.start.outputs.comment }} -f body=...`. Edit only that comment. Never post a new comment or edit any other. Format:
 
                ## Claude review
-               <one line verdict>
-               - <finding, file:line> per inline comment posted this run
+               "<N> issues found." or "No issues found."
+               - <finding, file:line> per inline comment posted this run or still open from an earlier one
                Docs pending: <items>, only when the PR adds or changes an IPC function, CLI flag or setting and links no dux-docs PR
                Checked: <one line>. Model: claude-opus-5-6.
 
-               No findings: "No issues found." plus what was checked.
+               N counts earlier findings that still apply; list them without posting them again. Report issues only: never say whether the PR is ready or should be merged.
 
             Flag only issues introduced by this PR:
             - Bugs: wrong logic, crashes, nil/undefined access, races, leaks (timers, connections, processes, handles), bad Go error handling, edge cases that will clearly be hit.
@@ -137,6 +137,37 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh api "repos/${{ github.repository }}/issues/comments/${{ steps.start.outputs.comment }}" --jq .body | grep -q '^## Claude review'
+
+      - name: Add verdict and merge state to the summary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ needs.gate.outputs.pr }}
+          COMMENT: repos/${{ github.repository }}/issues/comments/${{ steps.start.outputs.comment }}
+        run: |
+          base=$(gh pr view "$PR" --json baseRefName --jq .baseRefName)
+          behind=$(git rev-list --count "HEAD..origin/$base")
+          out=$(git merge-tree --write-tree --name-only --no-messages "origin/$base" HEAD) && rc=0 || rc=$?
+          CLEAN=false
+          case $rc in
+            0) CLEAN=true; LINE="**Conflicts:** none with \`$base\` ($behind behind)." ;;
+            1) LINE="**Conflicts:** with \`$base\` ($behind behind) in $(printf '%s\n' "$out" | tail -n +2 | paste -sd, - | sed 's/,/, /g'). Rebase before merging." ;;
+            *) LINE="**Conflicts:** could not be computed ($behind behind \`$base\`)." ;;
+          esac
+          gh api "$COMMENT" --jq .body | tr -d '\r' > "$RUNNER_TEMP/body.md"
+          LINE="$LINE" CLEAN="$CLEAN" awk '
+            NR > 1 && NF && !done {
+              rest = ""
+              if (match($0, /^[^.]*issues? found\./)) {
+                rest = substr($0, RLENGTH + 1); sub(/^ +/, "", rest); $0 = substr($0, 1, RLENGTH)
+              }
+              good = ENVIRON["CLEAN"] == "true" && $0 == "No issues found."
+              print "### " (good ? "✅ " $0 " Good to merge." : "❌ " $0) "\n" ENVIRON["LINE"] "\n"
+              if (rest != "") print rest "\n"
+              done = 1; next
+            }
+            { print }
+          ' "$RUNNER_TEMP/body.md" > "$RUNNER_TEMP/summary.md"
+          gh api -X PATCH "$COMMENT" -F "body=@$RUNNER_TEMP/summary.md"
 
       - name: Drop the comment of a superseded run
         if: cancelled() && steps.start.outputs.comment != ''
