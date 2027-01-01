@@ -300,3 +300,11 @@ func readThermalTempForGPU(thermalPath, entryName string) (float64, error) {
 
 	return float64(temp) / 1000.0, nil
 }
+
+func initSystem() string {
+	comm, err := readFile("/proc/1/comm")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(comm)
+}

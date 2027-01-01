@@ -119,15 +119,10 @@ func (self *GopsUtil) GetCPUInfoWithCursor(cursor string) (*models.CPUInfo, erro
 	}
 
 	if len(cursorData.Total) > 0 && len(cpuInfo.Total) > 0 && cursorData.Timestamp > 0 {
-		timeDiff := float64(currentTime-cursorData.Timestamp) / 1000.0
-		if timeDiff > 0 {
-			totalUsage, coreUsages := cpuUsageFromProvider(self.cpuProvider, cursorData.Total, cpuInfo.Total, timeDiff, cpuInfo.Count)
-			cpuInfo.Usage = totalUsage
+		if currentTime > cursorData.Timestamp {
+			cpuInfo.Usage = calculateCPUPercentage(cursorData.Total, cpuInfo.Total)
 
-			switch {
-			case coreUsages != nil:
-				cpuInfo.CoreUsage = coreUsages
-			case len(cursorData.Cores) > 0 && len(cpuInfo.Cores) > 0:
+			if len(cursorData.Cores) > 0 && len(cpuInfo.Cores) > 0 {
 				cpuInfo.CoreUsage = make([]float64, len(cpuInfo.Cores))
 				for i := 0; i < len(cpuInfo.Cores) && i < len(cursorData.Cores); i++ {
 					cpuInfo.CoreUsage[i] = calculateCPUPercentage(cursorData.Cores[i], cpuInfo.Cores[i])
@@ -135,14 +130,12 @@ func (self *GopsUtil) GetCPUInfoWithCursor(cursor string) (*models.CPUInfo, erro
 			}
 		}
 	} else {
-		primeCPUPercent()
-
-		cpuPercent, err := self.cpuProvider.Percent(100*time.Millisecond, false)
+		cpuPercent, err := self.cpuProvider.Percent(oneShotCPUWindow, false)
 		if err == nil && len(cpuPercent) > 0 {
 			cpuInfo.Usage = cpuPercent[0]
 		}
 
-		corePercent, err := self.cpuProvider.Percent(100*time.Millisecond, true)
+		corePercent, err := self.cpuProvider.Percent(oneShotCPUWindow, true)
 		if err == nil {
 			cpuInfo.CoreUsage = corePercent
 		}

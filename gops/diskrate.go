@@ -50,8 +50,12 @@ func (self *GopsUtil) GetDiskRates(cursorStr string) (*models.DiskRateResponse, 
 							ReadCount:  current.ReadCount,
 							WriteCount: current.WriteCount,
 						}
+						busy, response := diskBusyAndResponse(prev, current, timeDiff)
 						if diskBusySupported {
-							info.Busy, info.ResponseTime = diskBusyAndResponse(prev, current, timeDiff)
+							info.Busy = busy
+						}
+						if diskResponseSupported {
+							info.ResponseTime = response
 						}
 						disks = append(disks, info)
 					}

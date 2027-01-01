@@ -3,45 +3,45 @@
 package gops
 
 import (
+	"strings"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/sensors"
 )
 
 func getCPUTemperatureCached() float64 {
+	temps, err := sensors.SensorsTemperatures()
+	if err != nil {
+		return 0
+	}
+	return cpuTemperature(temps)
+}
+
+func cpuTemperature(temps []sensors.TemperatureStat) float64 {
+	for _, match := range []func(name string) bool{
+		func(name string) bool { return strings.Contains(name, "ACC MTR Temp") },
+		func(name string) bool { return strings.HasPrefix(name, "PMU") && strings.Contains(name, " tdie") },
+		func(name string) bool { return name == "TC0D" || name == "TC0P" },
+	} {
+		if t := hottest(temps, match); t > 0 {
+			return t
+		}
+	}
 	return 0
 }
 
-func getCurrentCPUFreq() float64 {
-	return 0
-}
-
-// cpuUsageFromProvider uses gopsutil's cpu.Percent on macOS.
-// The custom tick-ratio calculation is unreliable on Apple Silicon because
-// host_processor_info may not account for parked efficiency cores correctly,
-// inflating the busy/total ratio. gopsutil's Percent(0) uses its own internal
-// delta cache and is tested on macOS.
-func cpuUsageFromProvider(cpuProvider CPUInfoProvider, cursorTotal, currentTotal []float64, timeDiff float64, numCPUs int) (float64, []float64) {
-	totalPercent := 0.0
-	var corePercents []float64
-
-	// Percent(0) returns delta from last Percent() call.
-	// First call after the initial Percent(100ms) seed will have a good baseline.
-	total, err := cpu.Percent(0, false)
-	if err == nil && len(total) > 0 {
-		totalPercent = total[0]
+func hottest(temps []sensors.TemperatureStat, match func(name string) bool) float64 {
+	const implausible = 130
+	highest := 0.0
+	for _, t := range temps {
+		if match(t.SensorKey) && t.Temperature < implausible {
+			highest = max(highest, t.Temperature)
+		}
 	}
-
-	perCore, err := cpu.Percent(0, true)
-	if err == nil {
-		corePercents = perCore
-	}
-
-	return totalPercent, corePercents
+	return highest
 }
 
-// Prime gopsutil's internal CPU cache so subsequent Percent(0) calls work.
-func primeCPUPercent() {
-	cpu.Percent(200*time.Millisecond, false)
-	cpu.Percent(200*time.Millisecond, true)
-}
+func getCurrentCPUFreq() float64 { return cpuTracker.static.maxMHz }
+
+// The kernel counts 10ms ticks, so a shorter window often reads 0% on a lightly loaded machine.
+const oneShotCPUWindow = 300 * time.Millisecond

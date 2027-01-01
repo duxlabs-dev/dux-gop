@@ -19,7 +19,7 @@ const netSysRoot = "/sys/class/net"
 // ARPHRD types of IP tunnels (tun/WireGuard report none, 65534).
 var tunnelARPTypes = map[string]bool{"65534": true, "768": true, "769": true, "776": true, "778": true, "823": true}
 
-func fillLinkInfos(infos []*models.NetworkRateInfo) {
+func (self *GopsUtil) fillLinkInfos(infos []*models.NetworkRateInfo) {
 	addrs := interfaceAddrs()
 	for _, info := range infos {
 		for _, ipnet := range addrs[readLinkSysfs(netSysRoot, info)] {

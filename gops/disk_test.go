@@ -67,7 +67,7 @@ func TestGetDiskMountsDedupesSharedDevice(t *testing.T) {
 		{Device: "/dev/nvme0n1p3", Mountpoint: "/", Fstype: "btrfs", Opts: []string{"rw", "subvol=/root"}},
 		{Device: "/dev/nvme0n1p3", Mountpoint: "/home", Fstype: "btrfs", Opts: []string{"rw", "subvol=/home"}},
 		{Device: "/dev/nvme0n1p1", Mountpoint: "/boot", Fstype: "vfat", Opts: []string{"rw"}},
-		{Device: "proc", Mountpoint: "/proc", Fstype: "proc", Opts: []string{"rw"}},
+		{Device: "auto_home", Mountpoint: "/autohome", Fstype: "autofs", Opts: []string{"rw"}},
 	}, nil)
 
 	mockDisk.EXPECT().Usage("/").Return(&disk.UsageStat{

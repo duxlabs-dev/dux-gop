@@ -2,7 +2,11 @@
 
 package gops
 
-import "golang.org/x/sys/unix"
+import (
+	"time"
+
+	"golang.org/x/sys/unix"
+)
 
 // "IK" sysctls store decikelvin: val = celsius*10 + TZ_ZEROC (2731),
 // per sys/dev/coretemp/coretemp.c and sys/dev/acpica/acpi_thermal.c.
@@ -40,10 +44,4 @@ func getCurrentCPUFreq() float64 {
 	return float64(freq)
 }
 
-// cpuUsageFromProvider on FreeBSD uses the tick-ratio approach like Linux;
-// gopsutil reads kern.cp_times, which always includes all cores.
-func cpuUsageFromProvider(_ CPUInfoProvider, cursorTotal, currentTotal []float64, _ float64, _ int) (float64, []float64) {
-	return calculateCPUPercentage(cursorTotal, currentTotal), nil
-}
-
-func primeCPUPercent() {}
+const oneShotCPUWindow = 100 * time.Millisecond

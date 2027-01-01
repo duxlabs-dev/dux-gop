@@ -14,7 +14,12 @@ func isVirtualFS(fstype string) bool {
 
 func isVirtualMount(path string) bool {
 	switch {
-	case strings.HasPrefix(path, "/dev/"):
+	case strings.HasPrefix(path, "/System/Volumes/Data"):
+		return false
+	case strings.HasPrefix(path, "/dev/"),
+		strings.HasPrefix(path, "/System/"),
+		strings.HasPrefix(path, "/private/var/run/"),
+		strings.HasPrefix(path, "/Library/Developer/CoreSimulator/"):
 		return true
 	}
 	return false
@@ -26,4 +31,4 @@ func matchesDiskDevice(name string) bool {
 
 const diskBusySupported = false
 
-const processIOSupported = true
+const diskResponseSupported = true

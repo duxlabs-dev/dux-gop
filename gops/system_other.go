@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package gops
 
@@ -16,3 +16,5 @@ func taskCounts() (processes, threads int) {
 	}
 	return len(pids), threads
 }
+
+func openFileCount() int { return 0 }
