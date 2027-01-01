@@ -13,6 +13,7 @@ type drmEngine struct {
 	BusyNs      uint64
 	HasBusy     bool
 	Cycles      uint64
+	HasCycles   bool
 	TotalCycles uint64
 	Capacity    uint64
 }
@@ -22,6 +23,7 @@ type drmClient struct {
 	PDev      string
 	ID        uint64
 	Engines   map[string]drmEngine
+	MaxFreqHz uint64
 	VRAMBytes uint64
 	GTTBytes  uint64
 	// The part of the resident bytes in buffers shared with other clients:
@@ -42,7 +44,7 @@ func (self drmClient) key() drmClientKey {
 }
 
 func drmDriverReportsEngines(driver string) bool {
-	return driver == "amdgpu" || driver == "i915" || driver == "xe"
+	return driver == "amdgpu" || driver == "i915" || driver == "xe" || driver == "msm"
 }
 
 func parseDRMFdinfo(text string) (drmClient, bool) {
@@ -109,18 +111,20 @@ func parseDRMFdinfo(text string) (drmClient, bool) {
 		case strings.HasPrefix(key, "drm-cycles-"):
 			name := strings.TrimPrefix(key, "drm-cycles-")
 			e := engine(name)
-			e.Cycles = n
+			e.Cycles, e.HasCycles = n, true
 			client.Engines[name] = e
+		case strings.HasPrefix(key, "drm-maxfreq-"):
+			client.MaxFreqHz = max(client.MaxFreqHz, n)
 		case strings.HasPrefix(key, "drm-resident-vram"), strings.HasPrefix(key, "drm-resident-local"):
 			vram += n
 			hasVRAM = true
 		case strings.HasPrefix(key, "drm-shared-vram"), strings.HasPrefix(key, "drm-shared-local"):
 			sharedVRAM += n
-		case key == "drm-shared-gtt":
+		case key == "drm-shared-gtt", key == "drm-shared-memory":
 			sharedGTT += n
 		case key == "drm-memory-vram":
 			legacyVRAM = n
-		case key == "drm-resident-gtt":
+		case key == "drm-resident-gtt", key == "drm-resident-memory":
 			gtt, hasGTT = n, true
 		case key == "drm-memory-gtt":
 			legacyGTT = n
@@ -129,6 +133,9 @@ func parseDRMFdinfo(text string) (drmClient, bool) {
 
 	if !hasID {
 		return drmClient{}, false
+	}
+	if client.PDev == "" && client.Driver != "" {
+		client.PDev = client.Driver
 	}
 	if hasVRAM {
 		client.VRAMBytes = vram

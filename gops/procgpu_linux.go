@@ -26,11 +26,19 @@ type nvidiaQueries struct {
 // newProcGPUReader reads only the GPUs named in pciIds, and runs nvidia-smi only for named, awake NVIDIA ones.
 func (self *GopsUtil) newProcGPUReader(pciIds []string) *procGPUReader {
 	entries, _ := self.detectGPUEntries()
-	return buildProcGPUReader(pciDevicesRoot, gpusFromEntries(entries), pciIds, nvidiaQueries{pids: queryNvidiaPIDs, pmon: queryNvidiaPmon})
+	return buildProcGPUReaderFromEntries(pciDevicesRoot, entries, pciIds, nvidiaQueries{pids: queryNvidiaPIDs, pmon: queryNvidiaPmon})
 }
 
 func buildProcGPUReader(pciRoot string, detected []models.GPU, pciIds []string, nvidia nvidiaQueries) *procGPUReader {
-	r := &procGPUReader{gpuNodeSet: gpuNodes(pciRoot, detected, pciIds)}
+	return buildProcGPUReaderFromNodes(gpuNodes(pciRoot, detected, pciIds), nvidia)
+}
+
+func buildProcGPUReaderFromEntries(pciRoot string, entries []gpuEntry, pciIds []string, nvidia nvidiaQueries) *procGPUReader {
+	return buildProcGPUReaderFromNodes(gpuNodesFromEntries(pciRoot, entries, pciIds), nvidia)
+}
+
+func buildProcGPUReaderFromNodes(nodes gpuNodeSet, nvidia nvidiaQueries) *procGPUReader {
+	r := &procGPUReader{gpuNodeSet: nodes}
 	if len(r.nvidia) > 0 {
 		r.nvidiaVRAM = nvidia.pids(r.nvidia)
 		if r.nvidiaVRAM != nil {

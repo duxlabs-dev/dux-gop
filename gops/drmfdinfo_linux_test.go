@@ -63,7 +63,7 @@ func TestParseDRMFdinfo(t *testing.T) {
 		{"amdgpu busy", amdgpuIdleFdinfo + "drm-engine-gfx:\t21199820945 ns\n", 12 << 10, 2048 << 10, "gfx", drmEngine{BusyNs: 21199820945, HasBusy: true, Capacity: 1}, 1},
 		{"legacy amdgpu memory keys", "drm-driver:\tamdgpu\ndrm-client-id:\t1\ndrm-memory-vram:\t3 MiB\ndrm-memory-gtt:\t5 MiB\n", 3 << 20, 5 << 20, "", drmEngine{}, 0},
 		{"i915 counts only local memory as VRAM", i915Fdinfo, 4 << 20, 0, "video", drmEngine{BusyNs: 0, HasBusy: true, Capacity: 2}, 4},
-		{"xe cycles", xeFdinfo, 1 << 30, 0, "rcs", drmEngine{Cycles: 28257900, TotalCycles: 7655183225, Capacity: 1}, 2},
+		{"xe cycles", xeFdinfo, 1 << 30, 0, "rcs", drmEngine{Cycles: 28257900, HasCycles: true, TotalCycles: 7655183225, Capacity: 1}, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
