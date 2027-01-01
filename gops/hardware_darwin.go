@@ -3,68 +3,44 @@
 package gops
 
 import (
-	"os/exec"
-	"strings"
-	"time"
+	"cmp"
 
 	"github.com/duxlabs-dev/dux-gop/models"
+	"golang.org/x/sys/unix"
 )
 
 func getBIOSInfo() models.BIOSInfo {
-	model := "Unknown"
-	out, err := exec.Command("sysctl", "-n", "hw.model").Output()
-	if err == nil {
-		model = strings.TrimSpace(string(out))
-	}
-
+	model, _ := unix.Sysctl("hw.model")
 	return models.BIOSInfo{
 		Vendor:      "Apple",
-		Motherboard: model,
-		Version:     "N/A",
+		Motherboard: cmp.Or(model, "Unknown"),
+		Version:     cmp.Or(firmwareVersion(), "N/A"),
 	}
+}
+
+func firmwareVersion() string {
+	var version string
+	for _, path := range []string{ioDeviceTreePlane + ":/chosen", ioDeviceTreePlane + ":/"} {
+		withRegistryPath(path, func(e registryEntry) {
+			for _, key := range []string{"system-firmware-version", "firmware-version"} {
+				switch v := e.property(key).(type) {
+				case []byte:
+					version = cmp.Or(version, cString(v))
+				case string:
+					version = cmp.Or(version, v)
+				}
+			}
+		})
+	}
+	return version
 }
 
 func getDistroName() string {
-	name, err := exec.Command("sw_vers", "-productName").Output()
+	version, err := unix.Sysctl("kern.osproductversion")
 	if err != nil {
 		return "macOS"
 	}
-
-	version, err := exec.Command("sw_vers", "-productVersion").Output()
-	if err != nil {
-		return strings.TrimSpace(string(name))
-	}
-
-	return strings.TrimSpace(string(name)) + " " + strings.TrimSpace(string(version))
+	return "macOS " + version
 }
 
-func detectGPUEntries() ([]gpuEntry, error) {
-	out, err := exec.Command("system_profiler", "SPDisplaysDataType").Output()
-	if err != nil {
-		return nil, err
-	}
-
-	var entries []gpuEntry
-	for _, line := range strings.Split(string(out), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "Chipset Model:") {
-			continue
-		}
-		gpuName := strings.TrimSpace(strings.TrimPrefix(trimmed, "Chipset Model:"))
-		vendor := inferVendor("", gpuName)
-		entries = append(entries, gpuEntry{
-			Priority: 1,
-			Vendor:   vendor,
-			RawLine:  gpuName,
-		})
-	}
-	return entries, nil
-}
-
-func sampleGPUs(entries []gpuEntry, _ gpuCursor, now time.Time) ([]gpuSample, gpuCursor) {
-	samples := make([]gpuSample, len(entries))
-	for i := range samples {
-		samples[i].Hwmon = "unknown"
-	}
-	return samples, newGPUCursor(now)
-}
+func initSystem() string { return "launchd" }

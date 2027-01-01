@@ -78,12 +78,12 @@ func TestGetCPUInfo_WithMocks(t *testing.T) {
 		Once()
 
 	mockCPU.EXPECT().
-		Percent(100*time.Millisecond, false).
+		Percent(oneShotCPUWindow, false).
 		Return([]float64{25.5}, nil).
 		Once()
 
 	mockCPU.EXPECT().
-		Percent(100*time.Millisecond, true).
+		Percent(oneShotCPUWindow, true).
 		Return([]float64{20.0, 25.0, 30.0, 35.0}, nil).
 		Once()
 

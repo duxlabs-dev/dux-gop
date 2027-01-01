@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package gops
 
@@ -8,14 +8,7 @@ func getPssDirty(_ string, _ int32) (uint64, error) {
 	return 0, nil
 }
 
-// readProcStat recovers because gopsutil can panic on macOS for system
-// processes or ones that exit mid-read.
 func readProcStat(p *process.Process) (st procStat, ok bool) {
-	defer func() {
-		if recover() != nil {
-			st, ok = procStat{}, false
-		}
-	}()
 	times, err := p.Times()
 	if err != nil || times == nil {
 		return procStat{}, false

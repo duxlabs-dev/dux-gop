@@ -35,4 +35,6 @@ func matchesDiskDevice(name string) bool {
 
 const diskBusySupported = false
 
+const diskResponseSupported = false
+
 const processIOSupported = false

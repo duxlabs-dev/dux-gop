@@ -1,8 +1,12 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package gops
 
-import "time"
+import (
+	"time"
+
+	"github.com/duxlabs-dev/dux-gop/models"
+)
 
 type platformSources struct{}
 
@@ -33,3 +37,7 @@ func cursorClients(_ drmClientSet) []gpuCursorClient { return nil }
 func procGPUUsage(_ []gpuCursorClient, _ drmClientSet, _ time.Duration) (all, video float64) {
 	return 0, 0
 }
+
+func (self *GopsUtil) extraSensors() []models.Sensor { return nil }
+
+func counterStep(prev, cur uint64) uint64 { return cur - min(cur, prev) }

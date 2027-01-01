@@ -74,7 +74,7 @@ func (self *GopsUtil) GetNetworkRatesWithOptions(cursorStr string, allInterfaces
 		}
 	}
 
-	fillLinkInfos(interfaces)
+	self.fillLinkInfos(interfaces)
 
 	// Create new cursor
 	newCursor := NetworkRateCursor{

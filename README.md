@@ -123,6 +123,9 @@ dgop meta --modules gpu --gpu-pci-ids 10de:2684,1002:164e
 # Live GPU usage, VRAM, clocks, power and fans, picked by bus address
 dgop meta --modules gpu --gpu-pci-ids 0000:03:00.0
 
+# On macOS, GPUs are named gpu0, gpu1, ...
+dgop meta --modules gpu --gpu-pci-ids gpu0
+
 # Everything (same as 'dgop all')
 dgop meta --modules all
 ```
@@ -312,6 +315,7 @@ make clean
 
 - Go 1.22+
 - Linux (uses `/proc`, `/sys`, and system commands)
+- macOS (uses IOKit, sysctl, `ps` and `system_profiler`)
 - Optional: `nvidia-smi` for NVIDIA GPU temperatures
 
 ## Why Another Monitoring Tool?

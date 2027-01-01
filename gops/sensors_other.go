@@ -8,7 +8,7 @@ import (
 	"github.com/duxlabs-dev/dux-gop/models"
 )
 
-// GetSensors maps the platform temperature sensors; fans and power are Linux-only.
+// GetSensors maps the platform temperature sensors, plus the fans and power it exposes.
 func (self *GopsUtil) GetSensors(_ []string) (*models.SensorsInfo, error) {
 	temps, err := self.hostProvider.SensorsTemperatures()
 	if err != nil {
@@ -31,6 +31,7 @@ func (self *GopsUtil) GetSensors(_ []string) (*models.SensorsInfo, error) {
 		}
 		sensors = append(sensors, s)
 	}
+	sensors = append(sensors, self.extraSensors()...)
 	sort.SliceStable(sensors, func(i, j int) bool { return sensors[i].Label < sensors[j].Label })
 	return &models.SensorsInfo{Sensors: sensors}, nil
 }

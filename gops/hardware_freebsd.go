@@ -200,3 +200,11 @@ func sampleGPUs(entries []gpuEntry, _ gpuCursor, now time.Time) ([]gpuSample, gp
 	}
 	return samples, newGPUCursor(now)
 }
+
+func initSystem() string {
+	comm, err := readFile("/proc/1/comm")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(comm)
+}

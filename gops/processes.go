@@ -437,8 +437,8 @@ func (self *GopsUtil) GetProcessesWithOptions(opts ProcessOptions) (*models.Proc
 					}()
 
 					st, sampled := r.stat(p)
-					if !sampled && runtime.GOOS == "linux" {
-						// stat is world-readable, so the process exited.
+					if !sampled && runtime.GOOS != "freebsd" {
+						// The start time is world-readable, so the process exited.
 						results <- procResult{}
 						return
 					}
@@ -573,7 +573,7 @@ func (self *GopsUtil) GetProcessesWithOptions(opts ProcessOptions) (*models.Proc
 // previous samples. Rates without a previous sample stay unknown.
 func setProcessExtras(info *models.ProcessInfo, prev, cur *processSample, gpu procGPU) {
 	info.GPUUnmonitored = gpu.Unmonitored
-	if gpu.Readable {
+	if gpu.Readable && !gpu.TimeOnly {
 		info.VRAMKB = new(gpu.VRAMBytes / 1024)
 		info.GPUGttKB = new(gpu.GTTBytes / 1024)
 	}
@@ -590,7 +590,10 @@ func setProcessExtras(info *models.ProcessInfo, prev, cur *processSample, gpu pr
 		if gpu.Nvidia != nil {
 			usage, video = max(usage, gpu.Nvidia.SM), max(video, gpu.Nvidia.Video)
 		}
-		info.GPU, info.GPUVideo = &usage, &video
+		info.GPU = &usage
+		if !gpu.TimeOnly {
+			info.GPUVideo = &video
+		}
 	}
 	if cur.ioOK && prev.ioOK && cur.io[0] >= prev.io[0] && cur.io[1] >= prev.io[1] {
 		read := float64(cur.io[0]-prev.io[0]) / elapsed.Seconds()
@@ -675,7 +678,7 @@ func applyNetRates(prev netBaseline, cur *netDump, rows []netRow) (next netBasel
 }
 
 func counterDelta(p sockBaseline, rx, tx uint64) [2]uint64 {
-	return [2]uint64{rx - min(rx, p.rx), tx - min(tx, p.tx)}
+	return [2]uint64{counterStep(p.rx, rx), counterStep(p.tx, tx)}
 }
 
 func addCounters(a, b [2]uint64) [2]uint64 { return [2]uint64{a[0] + b[0], a[1] + b[1]} }

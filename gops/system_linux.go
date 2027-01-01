@@ -35,3 +35,18 @@ func parseLoadavgTasks(loadavg string) int {
 	}
 	return threads
 }
+
+func openFileCount() int {
+	fileNr, _ := readFile("/proc/sys/fs/file-nr")
+	return parseFileNr(fileNr)
+}
+
+// parseFileNr returns the allocated file handles, the first field of /proc/sys/fs/file-nr.
+func parseFileNr(text string) int {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(fields[0])
+	return n
+}

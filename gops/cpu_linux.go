@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func getCPUTemperatureCached() float64 {
@@ -177,14 +178,6 @@ func readThermalType(thermalPath, entryName string) (string, error) {
 	return strings.TrimSpace(string(typeBytes)), nil
 }
 
-// cpuUsageFromProvider on Linux uses the tick-ratio approach, which is accurate
-// because /proc/stat always includes all cores (even idle ones).
-func cpuUsageFromProvider(_ CPUInfoProvider, cursorTotal, currentTotal []float64, _ float64, _ int) (float64, []float64) {
-	return calculateCPUPercentage(cursorTotal, currentTotal), nil
-}
-
-func primeCPUPercent() {}
-
 func readThermalTemp(thermalPath, entryName string) (float64, string, error) {
 	tempPath := filepath.Join(thermalPath, entryName, "temp")
 	tempBytes, err := os.ReadFile(tempPath)
@@ -200,3 +193,5 @@ func readThermalTemp(thermalPath, entryName string) (float64, string, error) {
 	tempC := float64(temp) / 1000.0
 	return tempC, tempPath, nil
 }
+
+const oneShotCPUWindow = 100 * time.Millisecond

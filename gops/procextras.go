@@ -9,8 +9,10 @@ type procGPU struct {
 	// Unmonitored: unknown because the process holds a GPU that is not queried.
 	Unmonitored bool
 	UsageKnown  bool
-	VRAMBytes   uint64
-	GTTBytes    uint64
+	// TimeOnly: the platform reports GPU time, but no memory or video engines.
+	TimeOnly  bool
+	VRAMBytes uint64
+	GTTBytes  uint64
 	// Clients that report engines, for rating.
 	Clients drmClientSet
 	// Nvidia is the process's share of the NVIDIA GPUs from nvidia-smi pmon,
