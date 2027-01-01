@@ -40,26 +40,52 @@ type gpuNodeSet struct {
 func gpuNodes(pciRoot string, gpus []models.GPU, pciIds []string) gpuNodeSet {
 	set := gpuNodeSet{nodes: map[string]gpuNodeState{}, devs: map[uint64]gpuNodeState{}}
 	for _, g := range gpus {
-		state := gpuNodeRead
-		switch {
-		case !gpuRequested(g, pciIds):
-			state = gpuNodeExcluded
-		case isRuntimeSuspended(filepath.Join(pciRoot, g.BusId)):
-			state = gpuNodeSuspended
-		}
-		if g.Driver == "nvidia" && state == gpuNodeRead && g.BusId != "" {
-			set.nvidia = append(set.nvidia, g.BusId)
-		}
-		drmDir := filepath.Join(pciRoot, g.BusId, "drm")
-		entries, _ := os.ReadDir(drmDir)
-		for _, e := range entries {
-			set.nodes[e.Name()] = state
-			if dev, ok := readDevNumber(filepath.Join(drmDir, e.Name(), "dev")); ok {
-				set.devs[dev] = state
-			}
-		}
+		addGPUNodes(&set, g, filepath.Join(pciRoot, g.BusId), nil, pciIds)
 	}
 	return set
+}
+
+func gpuNodesFromEntries(pciRoot string, entries []gpuEntry, pciIds []string) gpuNodeSet {
+	set := gpuNodeSet{nodes: map[string]gpuNodeState{}, devs: map[uint64]gpuNodeState{}}
+	gpus := gpusFromEntries(entries)
+	for i, e := range entries {
+		dev := e.SysfsPath
+		if dev == "" {
+			dev = filepath.Join(pciRoot, e.BusId)
+		}
+		addGPUNodes(&set, gpus[i], dev, e.DRMNodes, pciIds)
+	}
+	return set
+}
+
+func addGPUNodes(set *gpuNodeSet, g models.GPU, dev string, extraNodes []drmNodeRef, pciIds []string) {
+	state := gpuNodeRead
+	switch {
+	case !gpuRequested(g, pciIds):
+		state = gpuNodeExcluded
+	case g.Driver != "msm" && g.Driver != "kgsl" && isRuntimeSuspended(dev):
+		state = gpuNodeSuspended
+	}
+	if g.Driver == "nvidia" && state == gpuNodeRead && g.BusId != "" {
+		set.nvidia = append(set.nvidia, g.BusId)
+	}
+	if len(extraNodes) > 0 {
+		for _, n := range extraNodes {
+			set.nodes[n.Name] = state
+			if devNum, ok := readDevNumber(n.DevPath); ok {
+				set.devs[devNum] = state
+			}
+		}
+		return
+	}
+	drmDir := filepath.Join(dev, "drm")
+	entries, _ := os.ReadDir(drmDir)
+	for _, e := range entries {
+		set.nodes[e.Name()] = state
+		if devNum, ok := readDevNumber(filepath.Join(drmDir, e.Name(), "dev")); ok {
+			set.devs[devNum] = state
+		}
+	}
 }
 
 func readDevNumber(path string) (uint64, bool) {
@@ -100,12 +126,13 @@ var (
 const fdStatxFlags = unix.AT_STATX_DONT_SYNC | unix.AT_NO_AUTOMOUNT
 
 type fdScanner struct {
-	scan    procFDScan
-	pidDir  string
-	dirfd   int
-	nodes   gpuNodeSet
-	sockets bool
-	buf     []byte
+	scan      procFDScan
+	pidDir    string
+	dirfd     int
+	nodes     gpuNodeSet
+	sockets   bool
+	buf       []byte
+	fdinfoBuf []byte
 }
 
 // scanProcFDs errors only when the fd directory is unreadable, so an unknown process differs from one without matching fds.
@@ -186,11 +213,14 @@ func (self *fdScanner) addGPUNode(name string, state gpuNodeState) {
 	case gpuNodeExcluded:
 		self.scan.ExcludedGPU = true
 	case gpuNodeRead:
-		data, err := os.ReadFile(filepath.Join(self.pidDir, "fdinfo", name))
-		if err != nil {
+		if self.fdinfoBuf == nil {
+			self.fdinfoBuf = make([]byte, fdinfoMaxBytes)
+		}
+		n, ok := readCappedInto(filepath.Join(self.pidDir, "fdinfo", name), self.fdinfoBuf)
+		if !ok {
 			return
 		}
-		client, ok := parseDRMFdinfo(string(data))
+		client, ok := parseDRMFdinfo(string(self.fdinfoBuf[:n]))
 		if !ok {
 			return
 		}
