@@ -66,6 +66,9 @@ var pcieGenSpeeds = map[int]string{
 type gpuSampler struct {
 	pciDevices string
 	thermal    string
+	hwmonRoot  string
+	deviceTree string
+	procRoot   string
 	nvidiaSmi  func(fields, busIds []string) ([]byte, error)
 	hwmon      func(dir string) (hwmonChip, bool)
 }
@@ -74,6 +77,9 @@ func (self *GopsUtil) defaultGPUSampler() func([]gpuEntry, gpuCursor, time.Time)
 	return gpuSampler{
 		pciDevices: pciDevicesRoot,
 		thermal:    thermalRoot,
+		hwmonRoot:  hwmonRoot,
+		deviceTree: appleDeviceTreeRoot,
+		procRoot:   self.procRoot,
 		nvidiaSmi:  runNvidiaSmi,
 		hwmon:      self.readHwmonChip,
 	}.sample
@@ -87,7 +93,16 @@ func (s gpuSampler) sample(entries []gpuEntry, prev gpuCursor, now time.Time) ([
 	for i, entry := range entries {
 		sample := &samples[i]
 		sample.Hwmon = "unknown"
-		dev := filepath.Join(s.pciDevices, entry.BusId)
+		if isAppleAGXDriver(entry.Driver) {
+			sample.Driver = entry.Driver
+			sample.State = models.GPUStateActive
+			s.readAppleGPU(entry, sample, prev, next)
+			continue
+		}
+		dev := entry.SysfsPath
+		if dev == "" {
+			dev = filepath.Join(s.pciDevices, entry.BusId)
+		}
 		// VM hook scripts rebind a card between its host driver and vfio-pci while
 		// dgop runs, so the scan-time driver can be stale.
 		driver := boundDriver(dev, entry.Driver)

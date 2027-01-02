@@ -25,6 +25,8 @@ const (
 	// A runtime-suspended GPU has been idle for at least its autosuspend delay.
 	gpuNodeSuspended
 	gpuNodeExcluded
+	// Display-only KMS node paired with a separate 3D GPU (e.g. apple-drm).
+	gpuNodeIgnore
 )
 
 type gpuNodeSet struct {
@@ -40,26 +42,62 @@ type gpuNodeSet struct {
 func gpuNodes(pciRoot string, gpus []models.GPU, pciIds []string) gpuNodeSet {
 	set := gpuNodeSet{nodes: map[string]gpuNodeState{}, devs: map[uint64]gpuNodeState{}}
 	for _, g := range gpus {
-		state := gpuNodeRead
-		switch {
-		case !gpuRequested(g, pciIds):
-			state = gpuNodeExcluded
-		case isRuntimeSuspended(filepath.Join(pciRoot, g.BusId)):
-			state = gpuNodeSuspended
+		addGPUNodes(&set, g, filepath.Join(pciRoot, g.BusId), nil, nil, pciIds)
+	}
+	return set
+}
+
+func gpuNodesFromEntries(pciRoot string, entries []gpuEntry, pciIds []string) gpuNodeSet {
+	set := gpuNodeSet{nodes: map[string]gpuNodeState{}, devs: map[uint64]gpuNodeState{}}
+	gpus := gpusFromEntries(entries)
+	for i, e := range entries {
+		dev := e.SysfsPath
+		if dev == "" {
+			dev = filepath.Join(pciRoot, e.BusId)
 		}
-		if g.Driver == "nvidia" && state == gpuNodeRead && g.BusId != "" {
-			set.nvidia = append(set.nvidia, g.BusId)
+		addGPUNodes(&set, gpus[i], dev, e.DRMNodes, e.IgnoreDRMNodes, pciIds)
+	}
+	return set
+}
+
+func addGPUNodes(set *gpuNodeSet, g models.GPU, dev string, drmNodes, ignoreNodes []drmNodeRef, pciIds []string) {
+	state := gpuNodeRead
+	switch {
+	case !gpuRequested(g, pciIds):
+		state = gpuNodeExcluded
+	case !isAppleAGXDriver(g.Driver) && isRuntimeSuspended(dev):
+		state = gpuNodeSuspended
+	}
+	if g.Driver == "nvidia" && state == gpuNodeRead && g.BusId != "" {
+		set.nvidia = append(set.nvidia, g.BusId)
+	}
+	for _, n := range ignoreNodes {
+		if _, exists := set.nodes[n.Name]; !exists {
+			set.nodes[n.Name] = gpuNodeIgnore
 		}
-		drmDir := filepath.Join(pciRoot, g.BusId, "drm")
-		entries, _ := os.ReadDir(drmDir)
-		for _, e := range entries {
-			set.nodes[e.Name()] = state
-			if dev, ok := readDevNumber(filepath.Join(drmDir, e.Name(), "dev")); ok {
-				set.devs[dev] = state
+		if devNum, ok := readDevNumber(n.DevPath); ok {
+			if _, exists := set.devs[devNum]; !exists {
+				set.devs[devNum] = gpuNodeIgnore
 			}
 		}
 	}
-	return set
+	if len(drmNodes) > 0 {
+		for _, n := range drmNodes {
+			set.nodes[n.Name] = state
+			if devNum, ok := readDevNumber(n.DevPath); ok {
+				set.devs[devNum] = state
+			}
+		}
+		return
+	}
+	drmDir := filepath.Join(dev, "drm")
+	entries, _ := os.ReadDir(drmDir)
+	for _, e := range entries {
+		set.nodes[e.Name()] = state
+		if devNum, ok := readDevNumber(filepath.Join(drmDir, e.Name(), "dev")); ok {
+			set.devs[devNum] = state
+		}
+	}
 }
 
 func readDevNumber(path string) (uint64, bool) {
@@ -181,6 +219,8 @@ func (self *fdScanner) classifyLink(name string) {
 
 func (self *fdScanner) addGPUNode(name string, state gpuNodeState) {
 	switch state {
+	case gpuNodeIgnore:
+		return
 	case gpuNodeUnknown:
 		self.scan.UnknownGPU = true
 	case gpuNodeExcluded:

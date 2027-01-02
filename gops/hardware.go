@@ -109,12 +109,20 @@ func (self *GopsUtil) GetGPUTemp(pciId string) (*models.GPUTempInfo, error) {
 	return nil, fmt.Errorf("GPU with PCI ID %s not found", pciId)
 }
 
+type drmNodeRef struct {
+	Name    string
+	DevPath string
+}
+
 type gpuEntry struct {
-	Priority int
-	Driver   string
-	Vendor   string
-	RawLine  string
-	BusId    string
+	Priority       int
+	Driver         string
+	Vendor         string
+	RawLine        string
+	BusId          string
+	SysfsPath      string
+	DRMNodes       []drmNodeRef
+	IgnoreDRMNodes []drmNodeRef
 }
 
 func inferVendorFromId(vendorId, driver string) string {
@@ -156,6 +164,8 @@ func inferVendor(driver, line string) string {
 		return "AMD"
 	case "i915", "xe":
 		return "Intel"
+	case "asahi", "drm_aurora", "aurora-agx":
+		return "Apple"
 	}
 
 	lineLower := strings.ToLower(line)
