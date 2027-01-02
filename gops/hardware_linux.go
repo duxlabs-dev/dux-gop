@@ -97,7 +97,11 @@ func detectGPUEntries() ([]gpuEntry, error) {
 }
 
 func scanGPUEntries() ([]gpuEntry, error) {
-	devices, err := filepath.Glob(filepath.Join(pciDevicesRoot, "*"))
+	return scanGPUEntriesFrom(pciDevicesRoot, defaultAppleScanRoots())
+}
+
+func scanGPUEntriesFrom(pciRoot string, appleRoots appleScanRoots) ([]gpuEntry, error) {
+	devices, err := filepath.Glob(filepath.Join(pciRoot, "*"))
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +131,7 @@ func scanGPUEntries() ([]gpuEntry, error) {
 		vendorId := strings.TrimSpace(strings.TrimPrefix(string(vendorBytes), "0x"))
 		deviceId := strings.TrimSpace(strings.TrimPrefix(string(deviceBytes), "0x"))
 		bdf := filepath.Base(devicePath)
-		driver := getGPUDriver(bdf)
+		driver := boundDriver(devicePath, "")
 		displayName := gpuName(devicePath, vendorId, deviceId)
 		vendor := inferVendorFromId(vendorId, driver)
 		priority := getPriority(driver, bdf)
@@ -135,19 +139,25 @@ func scanGPUEntries() ([]gpuEntry, error) {
 		rawLine := fmt.Sprintf("%s Display controller: %s [%s]", bdf, displayName, pciId)
 
 		gpuEntries = append(gpuEntries, gpuEntry{
-			Priority: priority,
-			Driver:   driver,
-			Vendor:   vendor,
-			RawLine:  rawLine,
-			BusId:    bdf,
+			Priority:  priority,
+			Driver:    driver,
+			Vendor:    vendor,
+			RawLine:   rawLine,
+			BusId:     bdf,
+			SysfsPath: devicePath,
 		})
 	}
+
+	gpuEntries = append(gpuEntries, scanAppleGPUEntries(appleRoots)...)
 
 	sort.Slice(gpuEntries, func(i, j int) bool {
 		if gpuEntries[i].Priority != gpuEntries[j].Priority {
 			return gpuEntries[i].Priority > gpuEntries[j].Priority
 		}
-		return gpuEntries[i].Driver < gpuEntries[j].Driver
+		if gpuEntries[i].Driver != gpuEntries[j].Driver {
+			return gpuEntries[i].Driver < gpuEntries[j].Driver
+		}
+		return gpuEntries[i].BusId < gpuEntries[j].BusId
 	})
 
 	return gpuEntries, nil
@@ -237,10 +247,6 @@ func lookupPCIDevice(vendorId, deviceId string) string {
 	}
 
 	return ""
-}
-
-func getGPUDriver(bdf string) string {
-	return boundDriver(filepath.Join(pciDevicesRoot, bdf), "")
 }
 
 func getMaxACPITZTemperatureForGPU(thermalPath string, thermalEntries []os.DirEntry, minTemp, maxTemp float64) float64 {

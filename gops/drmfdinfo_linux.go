@@ -18,12 +18,16 @@ type drmEngine struct {
 }
 
 type drmClient struct {
-	Driver    string
-	PDev      string
-	ID        uint64
-	Engines   map[string]drmEngine
-	VRAMBytes uint64
-	GTTBytes  uint64
+	Driver     string
+	PDev       string
+	ID         uint64
+	Engines    map[string]drmEngine
+	CurFreqHz  uint64
+	HasCurFreq bool
+	MaxFreqHz  uint64
+	VRAMBytes  uint64
+	GTTBytes   uint64
+	HasGTT     bool
 	// The part of the resident bytes in buffers shared with other clients:
 	// another context of the same process, or the compositor.
 	SharedVRAMBytes uint64
@@ -42,14 +46,15 @@ func (self drmClient) key() drmClientKey {
 }
 
 func drmDriverReportsEngines(driver string) bool {
-	return driver == "amdgpu" || driver == "i915" || driver == "xe"
+	return driver == "amdgpu" || driver == "i915" || driver == "xe" || driver == "asahi" || driver == "aurora-agx"
 }
 
 func parseDRMFdinfo(text string) (drmClient, bool) {
 	client := drmClient{Engines: map[string]drmEngine{}}
 	hasID := false
 	var vram, legacyVRAM, gtt, legacyGTT, sharedVRAM, sharedGTT uint64
-	hasVRAM, hasGTT := false, false
+	var sysGTT, legacySysGTT, sharedSysGTT uint64
+	hasVRAM, hasGTT, hasSysGTT, hasLegacyGTT, hasLegacySysGTT := false, false, false, false, false
 
 	engine := func(name string) drmEngine {
 		e := client.Engines[name]
@@ -80,6 +85,22 @@ func parseDRMFdinfo(text string) (drmClient, bool) {
 				return drmClient{}, false
 			}
 			client.ID, hasID = id, true
+			continue
+		}
+
+		if strings.HasPrefix(key, "drm-curfreq-") {
+			if hz, ok := parseDRMFreqHz(value); ok {
+				if !client.HasCurFreq || hz > client.CurFreqHz {
+					client.CurFreqHz = hz
+				}
+				client.HasCurFreq = true
+			}
+			continue
+		}
+		if strings.HasPrefix(key, "drm-maxfreq-") {
+			if hz, ok := parseDRMFreqHz(value); ok {
+				client.MaxFreqHz = max(client.MaxFreqHz, hz)
+			}
 			continue
 		}
 
@@ -118,17 +139,38 @@ func parseDRMFdinfo(text string) (drmClient, bool) {
 			sharedVRAM += n
 		case key == "drm-shared-gtt":
 			sharedGTT += n
+		case key == "drm-shared-system", key == "drm-shared-memory":
+			sharedSysGTT += n
 		case key == "drm-memory-vram":
 			legacyVRAM = n
 		case key == "drm-resident-gtt":
-			gtt, hasGTT = n, true
+			gtt += n
+			hasGTT = true
+		case key == "drm-resident-system", key == "drm-resident-memory":
+			sysGTT += n
+			hasSysGTT = true
 		case key == "drm-memory-gtt":
-			legacyGTT = n
+			legacyGTT, hasLegacyGTT = n, true
+		case key == "drm-memory-system":
+			legacySysGTT, hasLegacySysGTT = n, true
 		}
 	}
 
 	if !hasID {
 		return drmClient{}, false
+	}
+	if client.PDev == "" && client.Driver != "" {
+		client.PDev = client.Driver
+	}
+	if isAppleAGXDriver(client.Driver) {
+		if hasSysGTT {
+			gtt += sysGTT
+			hasGTT = true
+		}
+		sharedGTT += sharedSysGTT
+		if hasLegacySysGTT && !hasLegacyGTT {
+			legacyGTT, hasLegacyGTT = legacySysGTT, true
+		}
 	}
 	if hasVRAM {
 		client.VRAMBytes = vram
@@ -136,13 +178,39 @@ func parseDRMFdinfo(text string) (drmClient, bool) {
 		client.VRAMBytes = legacyVRAM
 	}
 	if hasGTT {
-		client.GTTBytes = gtt
-	} else {
-		client.GTTBytes = legacyGTT
+		client.GTTBytes, client.HasGTT = gtt, true
+	} else if hasLegacyGTT {
+		client.GTTBytes, client.HasGTT = legacyGTT, true
 	}
 	client.SharedVRAMBytes = min(sharedVRAM, client.VRAMBytes)
 	client.SharedGTTBytes = min(sharedGTT, client.GTTBytes)
 	return client, true
+}
+
+func parseDRMFreqHz(value string) (uint64, bool) {
+	fields := strings.Fields(value)
+	if len(fields) == 0 {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	if len(fields) == 1 {
+		return n, true
+	}
+	switch fields[1] {
+	case "Hz":
+		return n, true
+	case "kHz":
+		return n * 1_000, true
+	case "MHz":
+		return n * 1_000_000, true
+	case "GHz":
+		return n * 1_000_000_000, true
+	default:
+		return 0, false
+	}
 }
 
 func parseDRMValue(value string) (uint64, bool) {

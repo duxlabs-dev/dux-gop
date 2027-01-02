@@ -47,6 +47,18 @@ drm-total-cycles-ccs:	7655183225
 drm-engine-capacity-ccs:	4
 `
 
+const auroraAGXFdinfo = `drm-driver:	aurora-agx
+drm-client-id:	24
+drm-engine-render:	4772896234 ns
+drm-curfreq-render:	1620000000 Hz
+drm-maxfreq-render:	1620000000 Hz
+drm-engine-compute:	0 ns
+drm-engine-tiling:	998836304 ns
+drm-total-system:	315248 KiB
+drm-shared-system:	0
+drm-resident-system:	315248 KiB
+`
+
 func TestParseDRMFdinfo(t *testing.T) {
 	_, ok := parseDRMFdinfo("pos:\t0\nflags:\t02100002\n")
 	assert.False(t, ok, "not a DRM client")
@@ -64,6 +76,8 @@ func TestParseDRMFdinfo(t *testing.T) {
 		{"legacy amdgpu memory keys", "drm-driver:\tamdgpu\ndrm-client-id:\t1\ndrm-memory-vram:\t3 MiB\ndrm-memory-gtt:\t5 MiB\n", 3 << 20, 5 << 20, "", drmEngine{}, 0},
 		{"i915 counts only local memory as VRAM", i915Fdinfo, 4 << 20, 0, "video", drmEngine{BusyNs: 0, HasBusy: true, Capacity: 2}, 4},
 		{"xe cycles", xeFdinfo, 1 << 30, 0, "rcs", drmEngine{Cycles: 28257900, TotalCycles: 7655183225, Capacity: 1}, 2},
+		{"xe system memory does not populate GTT", xeFdinfo + "drm-resident-system:\t131072 KiB\n", 1 << 30, 0, "rcs", drmEngine{Cycles: 28257900, TotalCycles: 7655183225, Capacity: 1}, 2},
+		{"aurora-agx system memory and engines", auroraAGXFdinfo, 0, 315248 << 10, "render", drmEngine{BusyNs: 4772896234, HasBusy: true, Capacity: 1}, 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,6 +91,32 @@ func TestParseDRMFdinfo(t *testing.T) {
 			}
 		})
 	}
+
+	agx, ok := parseDRMFdinfo(auroraAGXFdinfo)
+	require.True(t, ok)
+	assert.Equal(t, "aurora-agx", agx.PDev, "non-PCI DRM clients default PDev to driver")
+	assert.True(t, agx.HasCurFreq)
+	assert.Equal(t, uint64(1620000000), agx.CurFreqHz)
+	assert.Equal(t, uint64(1620000000), agx.MaxFreqHz)
+	assert.True(t, agx.HasGTT)
+	assert.True(t, drmDriverReportsEngines("asahi"))
+	assert.True(t, drmDriverReportsEngines("aurora-agx"))
+
+	// Frequency unit normalization and explicit 0 Hz vs absent frequency.
+	freqUnits, ok := parseDRMFdinfo("drm-driver:\tasahi\ndrm-client-id:\t9\ndrm-curfreq-render:\t900 MHz\ndrm-maxfreq-render:\t1620000 kHz\n")
+	require.True(t, ok)
+	assert.True(t, freqUnits.HasCurFreq)
+	assert.Equal(t, uint64(900_000_000), freqUnits.CurFreqHz)
+	assert.Equal(t, uint64(1_620_000_000), freqUnits.MaxFreqHz)
+
+	zeroFreq, ok := parseDRMFdinfo("drm-driver:\taurora-agx\ndrm-client-id:\t10\ndrm-curfreq-render:\t0 Hz\n")
+	require.True(t, ok)
+	assert.True(t, zeroFreq.HasCurFreq)
+	assert.Equal(t, uint64(0), zeroFreq.CurFreqHz)
+
+	noFreq, ok := parseDRMFdinfo("drm-driver:\taurora-agx\ndrm-client-id:\t11\n")
+	require.True(t, ok)
+	assert.False(t, noFreq.HasCurFreq)
 }
 
 func nsClient(id uint64, engine string, busyNs, capacity uint64) drmClient {
